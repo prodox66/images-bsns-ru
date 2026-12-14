@@ -11,3 +11,6 @@ playwright-report/
 # Resource Engine runtime state, server paths and authentication stay outside Git.
 resource-engine/config.local.php
 resource-engine/runtime/
+
+# Keep Codex documentation and local instructions outside deployment.
+*.[mM][dD]
