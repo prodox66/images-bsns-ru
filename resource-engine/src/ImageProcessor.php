@@ -69,7 +69,9 @@ final class ImageProcessor
         if (!is_file($sourceFile) || !is_file($derivedFile)) {
             return false;
         }
-        return (int) filemtime($derivedFile) >= (int) filemtime($sourceFile);
+        // A failed encoder may leave a zero-byte file with a current timestamp.
+        return !is_link($derivedFile) && filesize($derivedFile) > 0
+            && (int) filemtime($derivedFile) >= (int) filemtime($sourceFile);
     }
 
     /** Decodes only formats supported by the active GD build. */
@@ -143,13 +145,23 @@ final class ImageProcessor
     {
         $directory = dirname($destination);
         $this->ensureDirectory($directory);
-        $temporaryFile = tempnam($directory, '.webp-');
+        // Always stage next to the destination. tempnam can silently use the system temp directory.
+        $temporaryFile = $directory . DIRECTORY_SEPARATOR . '.webp-' . bin2hex(random_bytes(16));
+        $handle = @fopen($temporaryFile, 'xb');
+        if (!$handle) throw new RuntimeException('Unable to stage WebP.');
+        fclose($handle);
         if ($temporaryFile === false) {
             throw new RuntimeException('Unable to create a temporary WebP file.');
         }
 
         try {
-            if (!imagewebp($image, $temporaryFile, $quality)) {
+            // GD cannot encode an indexed PNG directly when no resampling was needed.
+            if (!imageistruecolor($image) && !imagepalettetotruecolor($image)) {
+                throw new RuntimeException('Unable to convert palette.');
+            }
+            imagesavealpha($image, true);
+            if (!imagewebp($image, $temporaryFile, $quality)
+                || (@getimagesize($temporaryFile)[2] ?? null) !== IMAGETYPE_WEBP) {
                 throw new RuntimeException('Unable to encode WebP.');
             }
             // Branch: known-empty tags are also embedded before the derivative can be published.
